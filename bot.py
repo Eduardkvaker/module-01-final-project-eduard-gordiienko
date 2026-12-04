@@ -25,11 +25,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     })
 async def random(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    prompt_text = load_message('random')
-    chat_gpt.set_prompt(prompt_text)
-    response = await chat_gpt.send_message_list()
     await send_image(update, context, 'random')
-    await send_text(update, context, response)
+    text = load_message('random')
+    await send_text(update, context, text)
+    prompt = load_prompt('random')
+    chat_gpt.set_prompt(prompt)
+    answer = await chat_gpt.send_question(prompt,"Дай факт")
+    await send_text(update, context, prompt)
 
 chat_gpt = ChatGptService(credentials.ChatGPT_TOKEN)
 app = ApplicationBuilder().token(credentials.BOT_TOKEN).build()
