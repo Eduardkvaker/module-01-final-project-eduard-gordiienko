@@ -16,3 +16,4 @@
 
 ### Запуск у Windows
 > Потрібні Python, токен Telegram-бота від BotFather і ключ OpenAI API з доступом до моделі, указаної в gpt.py.
+
