@@ -18,6 +18,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.pop("talk_service", None)
     context.user_data.pop("quiz", None)
     context.user_data.pop("translate_language", None)
+    context.user_data.pop("resume_data", None)
 
     text = load_message('main')
     await send_image(update, context, 'main')
@@ -29,6 +30,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         'talk': 'Поговорити з відомою особистістю 👤',
         'quiz': 'Взяти участь у квізі ❓',
         'translate': 'Перекладач 🌐',
+        'resume': 'Допомога з резюме 📝'
         # Додати команду в меню можна так:
         # 'command': 'button text'
 
@@ -324,6 +326,87 @@ async def translate_text(
         TRANSLATE_BUTTONS,
     )
 
+async def resume(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await send_text(
+        update,
+        context,
+        "Розкажіть про свою освіту. Можна вказати заклад, "
+        "спеціальність, курси або рік закінчення.",
+    )
+
+    context.user_data["resume_data"] = {}
+    chat_states[update.effective_user.id] = "RESUME_EDUCATION"
+
+
+async def resume_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    state = chat_states[user_id]
+    resume_data = context.user_data["resume_data"]
+    answer = update.message.text.strip()
+
+    if not answer:
+        await send_text(update, context, "Напишіть відповідь текстом.")
+        return
+
+    if state == "RESUME_EDUCATION":
+        await send_text(
+            update,
+            context,
+            "Розкажіть про свій досвід роботи. Можна також описати "
+            "стажування або навчальні проєкти. Якщо досвіду поки немає, "
+            "так і напишіть.",
+        )
+        resume_data["education"] = answer
+        chat_states[user_id] = "RESUME_EXPERIENCE"
+        return
+
+    if state == "RESUME_EXPERIENCE":
+        await send_text(
+            update,
+            context,
+            "Перелічіть свої навички. Наприклад, Python, робота з "
+            "таблицями, іноземні мови або робота в команді.",
+        )
+        resume_data["experience"] = answer
+        chat_states[user_id] = "RESUME_SKILLS"
+        return
+
+    prompt = (
+        "Створи короткий шаблон резюме українською мовою. "
+        "Використовуй лише факти з наданих даних. "
+        "Не вигадуй освіту, посади, дати, досягнення чи рівень володіння мовами. "
+        "Для імені та контактів залиш поля [Ім’я та прізвище] і [Контакти]. "
+        "Додай розділи «Освіта», «Досвід» і «Навички». "
+        "Поверни звичайний текст без Markdown."
+    )
+
+    request = (
+        f"Освіта:\n{resume_data['education']}\n\n"
+        f"Досвід:\n{resume_data['experience']}\n\n"
+        f"Навички:\n{answer}"
+    )
+
+    result = await chat_gpt.send_question(prompt, request)
+    resume_template = (result or "").strip()
+
+    if not resume_template:
+        await send_text(
+            update,
+            context,
+            "Не вдалося створити резюме. Надішліть список навичок ще раз.",
+        )
+        return
+
+    # Длинное резюме отправляем несколькими сообщениями.
+    for offset in range(0, len(resume_template), 2000):
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            text=resume_template[offset:offset + 2000],
+        )
+
+    context.user_data.pop("resume_data", None)
+    chat_states[user_id] = "DEFAULT"
+
 async def plain_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     state = chat_states.get(user_id)
@@ -348,6 +431,9 @@ async def plain_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
     elif state == "TRANSLATE_TEXT":
         await translate_text(update, context)
 
+    elif state in {"RESUME_EDUCATION", "RESUME_EXPERIENCE", "RESUME_SKILLS"}:
+        await resume_text(update, context)
+
 
 chat_gpt = ChatGptService(credentials.ChatGPT_TOKEN)
 app = ApplicationBuilder().token(credentials.BOT_TOKEN).build()
@@ -360,6 +446,7 @@ app.add_handler(CommandHandler('gpt', gpt))
 app.add_handler(CommandHandler("talk", talk))
 app.add_handler(CommandHandler("quiz", quiz))
 app.add_handler(CommandHandler("translate", translate))
+app.add_handler(CommandHandler("resume", resume))
 
 app.add_handler(MessageHandler(filters.TEXT, plain_text_handler))
 
